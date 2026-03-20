@@ -3,7 +3,7 @@ from pdf_reader import *
 from reranker import *
 from epub_reader import *
 import json
-
+from openai import OpenAI
 
 class AskSystem():
     def __init__(self,doc:list[str],embedding_dir="Qwen/Qwen3-Embedding-0.6B",embedding_vectors_dir = None,split_doc = None,reranker_dir = None):
@@ -36,17 +36,21 @@ class AskSystem():
                 json.dump(doc, f, ensure_ascii=False, indent=2)
 
     def ask(self,queries:str):
-        sort,similarity = self.embedding_module.search([queries])
 
+        print("正在查找")
+        sort,similarity = self.embedding_module.search([queries])
         result = []
         for i in sort[0:10]:
             result.append(self.doc[i])
         doc = result
+        print(f"已查找{len(doc)}份数据")
 
+        print("正在重排序")
         scores = self.reranker.reranker_with_batch(queries,doc)
+        print("排序完成")
+
         scores = [j for i in scores for j in i]
         sort = np.argsort(-1*np.array(scores))
-
         result = []
         for i in sort:
             result.append(doc[i])
@@ -55,27 +59,13 @@ class AskSystem():
         scores = np.array(scores)[sort]
         answers = []
         for i in range(len(doc)):
-            if (len(answers)<5 and scores[i]>0.6): 
+            if (len(answers)<5): 
                 answers.append(doc[i])
             else:
                 break
         return answers
 
-def test_pdf():
-    pdf = pdf_reader("book/vulkan_tutorial_en.pdf")
-    texts,titles = pdf.get_text_seperate()
-    embedding_mod = embedding_module("./qwen3-embedding")
-    embeddings = embedding_mod.create_embeddings(texts,1)
-    
-    sort,similarity = embedding_mod.search(["how to draw a trigle"])
-    doc = np.array(texts)[sort][:10]
-    titles = np.array(titles)[sort][:10]
-    reranker = QwenReranker("./qwen3-reranker")
 
-    scores = reranker.reranker_with_batch("how to draw a trigle",doc)
-    scores = [j for i in scores for j in i]
-    print(scores)
-    print(titles)
     
 def main():
     # processor = EpubChunkProcessor("book/GodotEngine.epub")
@@ -88,6 +78,41 @@ def main():
     answers = ask.ask("how to move a player")
     for i in answers:
         print(i)
+
+def llm_chat():
+    
+    pdf = pdf_reader("book/vulkan_tutorial_en.pdf")
+    text,title = pdf.get_text_seperate()
+
+    ask_ = AskSystem(doc=text,embedding_dir="./qwen3-embedding",reranker_dir="qwen3-reranker")
+                        # split_doc="solid physics_split.json",embedding_vectors_dir="solid physics_embedding.npy")
+    doc = ask_.ask("how to build my environment")
+    x = ""
+    text = [x+i for i in doc]
+    print(text)
+    client = OpenAI(
+        api_key="Your siliconflow API Key",
+        base_url="https://api.siliconflow.cn/v1"
+    )
+    response = client.chat.completions.create(
+        model="Pro/deepseek-ai/DeepSeek-V3.2",
+        messages=[
+            {"role": "system", "content": "这是从文档中查找出来的内容，用更美化的方式输出内容："},
+            {"role": "user", "content": f"{text}"}
+        ],
+        stream=True
+    )
+    
+    with open('output.txt', 'w', encoding='utf-8') as f:
+        for chunk in response:
+            if chunk.choices[0].delta.content is not None:
+                content = chunk.choices[0].delta.content
+                # 同时输出到控制台和文件
+                print(content, end="", flush=True)
+                f.write(content)
+                f.flush()  # 立即写入文件
+    
+
 if __name__=="__main__":
     # main()
-    test_pdf()
+    llm_chat()
