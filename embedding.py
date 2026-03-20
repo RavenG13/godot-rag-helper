@@ -1,6 +1,6 @@
 from sentence_transformers import SentenceTransformer
 import numpy as np
-
+import torch
 class embedding_module():
     def __init__(self,embedding_dir,embedding_data=None):
         """
@@ -9,14 +9,9 @@ class embedding_module():
             embedding_data:生成embedding的存放位置
         """
         # Load the model
-        self.model = SentenceTransformer("./qwen3-embedding")
+        self.model = SentenceTransformer(embedding_dir).eval()
         # We recommend enabling flash_attention_2 for better acceleration and memory saving,
         # together with setting `padding_side` to "left":
-        # model = SentenceTransformer(
-        #     "Qwen/Qwen3-Embedding-0.6B",
-        #     model_kwargs={"attn_implementation": "flash_attention_2", "device_map": "auto"},
-        #     tokenizer_kwargs={"padding_side": "left"},
-        # )
         if embedding_data == None:
             self.embeddings_vectors = None
         else:
