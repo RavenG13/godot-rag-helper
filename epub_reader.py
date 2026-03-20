@@ -145,7 +145,15 @@ class EpubChunkProcessor:
                 print(f'处理文档 {doc_index}: {doc_item.get_name()}，得到 {len(chunks) if chunks else 1} 个块')
         
         return self.all_chunks
-    
+    def get_doc_list(self):
+        """
+        获取处理后的文档列表，直接用于向量数据库的建立。
+        
+        """
+        list = [f"title:{chunk['title']},context:{chunk['content']}" for chunk in self.all_chunks]
+
+        return list
+
     def get_chunks(self):
         """
         获取处理后的所有语义块。

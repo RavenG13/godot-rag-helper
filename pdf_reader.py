@@ -21,9 +21,7 @@ class pdf_reader():
 
     def split_text_by_subchapters(self):
         """
-        按子章节分割文本
-        Returns:
-            返回两个列表,分别为章节内容，章节标题
+        警告:内部函数,请调用get_text_seperate()以获取分割结果
         """
 
         text_with_subchapters = []
@@ -55,6 +53,11 @@ class pdf_reader():
         self.text_with_subchapters = text_with_subchapters
         return text_with_subchapters
     def get_text_seperate(self):
+        """
+        按章节分割文本
+        Returns:
+            返回两个列表，分别为章节内容，章节标题
+        """
         if self.text_with_subchapters == None:
             self.split_text_by_subchapters()
         texts = []
@@ -63,6 +66,11 @@ class pdf_reader():
             texts.append(i[1])
             titles.append(i[0])
         return texts,titles
+    def get_doc_list(self):
+        if self.text_with_subchapters == None:
+            self.split_text_by_subchapters()
+        
+        return [i[1] for i in self.text_with_subchapters]
 def main():
     pdf = pdf_reader("book/vulkan_tutorial_en.pdf")
     data = pdf.get_text_seperate()
