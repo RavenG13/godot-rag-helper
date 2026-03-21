@@ -94,7 +94,7 @@ class EpubChunkProcessor:
             })
         return chunks
     
-    def process_epub(self, epub_path=None, skip_non_linear=True, verbose=True):
+    def process_epub(self, skip_non_linear=True, verbose=True):
         """
         处理EPUB文件，将其分割成语义块。
         
@@ -150,6 +150,8 @@ class EpubChunkProcessor:
         获取处理后的文档列表，直接用于向量数据库的建立。
         
         """
+        if not self.all_chunks:
+            self.process_epub()
         list = [f"title:{chunk['title']},context:{chunk['content']}" for chunk in self.all_chunks]
 
         return list

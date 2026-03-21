@@ -5,114 +5,92 @@ from epub_reader import *
 import json
 from openai import OpenAI
 
-class AskSystem():
-    def __init__(self,doc:list[str],embedding_dir="Qwen/Qwen3-Embedding-0.6B",embedding_vectors_dir = None,split_doc = None,reranker_dir = None):
-        self.doc = doc
-        embedding_vectors = None
-        if embedding_vectors_dir != None:
-            loaded_data = np.load(embedding_vectors_dir)
-            embedding_vectors = loaded_data
-        
-        if split_doc != None:
-            with open(split_doc, 'r', encoding='utf-8') as f:
-                self.doc = json.load(f)
-
-
+class AskSystem:
+    def __init__(self, embedding_dir="./qwen3-embedding", reranker_dir="qwen3-reranker"):
+        """初始化核心组件"""
         self.embedding_module = embedding_module(embedding_dir)
-        self.embedding_module.embeddings_vectors = embedding_vectors
-        if reranker_dir != None:
-            self.reranker = QwenReranker(reranker_dir)
-        else:
-            self.reranker = QwenReranker()
-
-        if embedding_vectors_dir == None:
-            embeddings = self.embedding_module.create_embeddings(doc,1)
-
-            doc_name = input("请输入你的embedding文件名: ")
-
-            # 创建结构化数组
-            np.save(f'{doc_name}_embedding.npy', embeddings)
-            with open(f'{doc_name}_split.json', 'w', encoding='utf-8') as f:
-                json.dump(doc, f, ensure_ascii=False, indent=2)
-
-    def ask(self,queries:str):
-
-        print("正在查找")
-        sort,similarity = self.embedding_module.search([queries])
-        result = []
-        for i in sort[0:10]:
-            result.append(self.doc[i])
-        doc = result
-        print(f"已查找{len(doc)}份数据")
-
-        print("正在重排序")
-        scores = self.reranker.reranker_with_batch(queries,doc)
-        print("排序完成")
-
+        self.reranker = QwenReranker(reranker_dir)
+        self.doc = None
+        self.embeddings = None
+    
+    def load_from_preprocessed(self, split_doc_path, embedding_path):
+        """从预处理文件加载（快速模式）"""
+        with open(split_doc_path, 'r', encoding='utf-8') as f:
+            self.doc = json.load(f)
+        self.embeddings = np.load(embedding_path)
+        self.embedding_module.embeddings_vectors = self.embeddings
+        print(f"已加载 {len(self.doc)} 个文档块")
+        return self
+    
+    def build_from_documents(self, doc, save_name="rag_data"):
+        """从原始文档构建（首次运行）"""
+        self.doc = doc
+        
+        # 生成嵌入向量
+        print("正在生成嵌入向量...")
+        self.embeddings = self.embedding_module.create_embeddings(doc, 1)
+        
+        # 保存预处理结果
+        np.save(f'{save_name}_embedding.npy', self.embeddings)
+        with open(f'{save_name}_split.json', 'w', encoding='utf-8') as f:
+            json.dump(doc, f, ensure_ascii=False, indent=2)
+        print(f"预处理结果已保存到 {save_name}_embedding.npy 和 {save_name}_split.json")
+        return self
+    
+    def ask(self, query, top_k_retrieve=10, top_k_final=5):
+        """查询接口"""
+        # 检索
+        indices, similarities = self.embedding_module.search([query])
+        candidates = [self.doc[i] for i in indices[:top_k_retrieve]]
+        
+        # 重排序
+        scores = self.reranker.reranker_with_batch(query, candidates)
         scores = [j for i in scores for j in i]
-        sort = np.argsort(-1*np.array(scores))
-        result = []
-        for i in sort:
-            result.append(doc[i])
-        doc = result
-
-        scores = np.array(scores)[sort]
-        answers = []
-        for i in range(len(doc)):
-            if (len(answers)<5): 
-                answers.append(doc[i])
-            else:
-                break
-        return answers
+        
+        # 排序
+        sorted_indices = np.argsort(-np.array(scores))
+        sorted_docs = [candidates[i] for i in sorted_indices]
+        
+        return sorted_docs[:top_k_final]
 
 
     
-def main():
-    # processor = EpubChunkProcessor("book/GodotEngine.epub")
-    # chunks = processor.process_epub()
-    # print(f"总共得到 {len(chunks)} 个语义块")
-    # doc = ["title:"+i['title']+',content:'+i['content'] for i in chunks]
-    ## 生成向量数据库
-    # ask = AskSystem(doc = doc,embedding_dir='/root/RAG/qwen3-embedding',reranker_dir='/root/RAG/qwen3-reranker')
-    ask = AskSystem(doc=None,embedding_dir='./qwen3-embedding',reranker_dir='./qwen3-reranker',split_doc='godot_split.json',embedding_vectors_dir='godot_embedding.npy')
-    answers = ask.ask("how to move a player")
-    for i in answers:
-        print(i)
-
 def llm_chat():
+    # 方式1：首次运行，处理原始文档
+    # epub = EpubChunkProcessor("book/GodotEngine.epub")
+    # text = epub.get_doc_list()
+    # ask = AskSystem().build_from_documents(text, save_name="godot")
     
-    pdf = pdf_reader("book/vulkan_tutorial_en.pdf")
-    text,title = pdf.get_text_seperate()
-
-    ask_ = AskSystem(doc=text,embedding_dir="./qwen3-embedding",reranker_dir="qwen3-reranker")
-                        # split_doc="solid physics_split.json",embedding_vectors_dir="solid physics_embedding.npy")
-    doc = ask_.ask("how to build my environment")
-    x = ""
-    text = [x+i for i in doc]
-    print(text)
+    # 方式2：后续运行，快速加载
+    ask = AskSystem().load_from_preprocessed("godot_split.json", "godot_embedding.npy")
+    
+    # 查询
+    docs = ask.ask("how to build my environment")
+    
+    # 构建上下文
+    context = "\n\n".join([f"[文档{i+1}] {doc}" for i, doc in enumerate(docs)])
+    
+    # LLM 调用
     client = OpenAI(
-        api_key="Your siliconflow API Key",
+        api_key="your_api_key",
         base_url="https://api.siliconflow.cn/v1"
     )
+    
     response = client.chat.completions.create(
-        model="Pro/deepseek-ai/DeepSeek-V3.2",
+        model="deepseek-ai/DeepSeek-V3.2",
         messages=[
-            {"role": "system", "content": "这是从文档中查找出来的内容，用更美化的方式输出内容："},
-            {"role": "user", "content": f"{text}"}
+            {"role": "system", "content": "你是 Godot 引擎的技术助手，请基于提供的文档内容回答问题。"},
+            {"role": "user", "content": f"问题：how to build my environment\n\n参考文档：\n{context}"}
         ],
         stream=True
     )
     
-    with open('output.txt', 'w', encoding='utf-8') as f:
+    # 流式输出到控制台和文件
+    with open('output.md', 'w', encoding='utf-8') as f:
         for chunk in response:
-            if chunk.choices[0].delta.content is not None:
+            if chunk.choices[0].delta.content:
                 content = chunk.choices[0].delta.content
-                # 同时输出到控制台和文件
                 print(content, end="", flush=True)
                 f.write(content)
-                f.flush()  # 立即写入文件
-    
-
-if __name__=="__main__":
-    # main()
-    llm_chat()
+                f.flush()
+llm_chat()
